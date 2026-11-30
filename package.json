@@ -1,0 +1,11 @@
+{
+  "name": "claytonpetty-website",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/lottery.test.mjs"
+  },
+  "devDependencies": {
+    "@noble/curves": "1.8.1",
+    "@noble/hashes": "1.7.1"
+  }
+}

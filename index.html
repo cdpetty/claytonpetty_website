@@ -193,6 +193,14 @@
             vertical-align: middle;
         }
 
+        .lottery:not([data-state="running"]) .status-dot {
+            animation: none;
+            background: var(--muted);
+        }
+
+        .lottery-win { color: var(--text); }
+        .lottery-win code { overflow-wrap: anywhere; }
+
         @keyframes pulse {
             0%, 100% { opacity: 1; }
             50% { opacity: 0.3; }
@@ -297,17 +305,18 @@
 
         <p>
             Your browser is guessing random Bitcoin private keys and
-            checking them against Satoshi Nakamoto's wallet
+            checking them against the address associated with Bitcoin's block 1
             using <code>secp256k1</code> cryptography.
-            The odds are 1 in 2<sup>256</sup>. Maybe you'll make some money while dropping by.
+            The chance of an address match is roughly 1 in 2<sup>160</sup> per guess.
+            A matching address would not necessarily unlock the original block reward.
         </p>
 
         <hr>
 
-        <div class="lottery">
+        <div class="lottery" id="lottery-widget" data-state="paused">
             <div class="lottery-header">
-                <span class="lottery-title"><span class="status-dot"></span>running</span>
-                <span class="meta">12c6DS...rzjrJX &mdash; 51 BTC</span>
+                <span class="lottery-title"><span class="status-dot"></span><span id="lottery-status">loading</span></span>
+                <span class="meta">12c6DS...rzjrJX</span>
             </div>
             <div class="lottery-stats">
                 <div class="label">Guesses</div>
@@ -315,8 +324,8 @@
             </div>
             <div class="lottery-meta">
                 <span><span id="total-visits">0</span> visits</span>
-                <span id="time-spent">&mdash;</span>
-                <span><span id="keys-per-sec">&mdash;</span> keys/sec</span>
+                <span id="time-spent" title="Time spent running across visible tabs">0s</span>
+                <span><span id="keys-per-sec">0</span> keys/sec</span>
             </div>
             <div class="lottery-live">
                 <div class="lottery-live-side">
@@ -325,9 +334,15 @@
                 </div>
                 <div class="lottery-live-side" style="text-align: right">
                     <span class="lottery-live-label">Address</span>
-                    <span id="current-address">&mdash;</span>
-                    <span style="color: var(--maincolor)">&#x2717;</span>
+                    <span id="current-address">...</span>
+                    <span id="current-match" style="color: var(--maincolor)">&#x2717;</span>
                 </div>
+            </div>
+            <div class="lottery-win" id="lottery-win" role="status" hidden>
+                <p><strong>Address match found.</strong> Keep a copy of the full private key below.</p>
+                <p>Private key: <code id="winning-privkey"></code></p>
+                <p>Address: <code id="winning-address"></code></p>
+                <p id="winning-storage"></p>
             </div>
         </div>
 
@@ -341,7 +356,8 @@
         import { sha256 } from 'https://esm.sh/@noble/hashes@1.7.1/sha256';
         import { ripemd160 } from 'https://esm.sh/@noble/hashes@1.7.1/ripemd160';
 
-        // Satoshi's untouched wallet — 51.35 BTC
+        // Block 1's public key is uncompressed. An address match alone does not
+        // prove this is the key required by its original pay-to-public-key output.
         const TARGET_ADDRESS = '12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX';
         const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
@@ -373,7 +389,10 @@
         }
 
         function deriveAddress(privKey) {
-            const pub = secp256k1.getPublicKey(privKey, true);
+            return addressFromPublicKey(secp256k1.getPublicKey(privKey, false));
+        }
+
+        function addressFromPublicKey(pub) {
             const h = ripemd160(sha256(pub));
             const v = new Uint8Array(21);
             v[0] = 0x00;
@@ -385,19 +404,62 @@
             return base58Encode(f);
         }
 
-        // Persistence
+        // Each page writes only its own cumulative record. Shared totals would
+        // lose increments when two tabs save at the same time.
         const KEY = 'impossible_lottery';
-        function load() {
+        const SESSION_PREFIX = KEY + ':session:';
+        const WIN_KEY = KEY + ':win';
+        const sessionId = crypto.randomUUID?.() || bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+        const sessionKey = SESSION_PREFIX + sessionId;
+
+        function read(key) {
             try {
-                const d = JSON.parse(localStorage.getItem(KEY));
-                return d && typeof d.attempts === 'number' ? d : null;
+                return JSON.parse(localStorage.getItem(key));
             } catch { return null; }
         }
-        function save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} }
 
-        const stored = load() || { attempts: 0, visits: 0, seconds: 0 };
-        stored.visits++;
-        save(stored);
+        function write(key, value) {
+            try {
+                localStorage.setItem(key, JSON.stringify(value));
+                return true;
+            } catch { return false; }
+        }
+
+        function counts(value) {
+            const count = n => Number.isFinite(n) && n >= 0 ? n : 0;
+            return {
+                attempts: count(value?.attempts),
+                visits: count(value?.visits),
+                seconds: count(value?.seconds),
+            };
+        }
+
+        function otherTotals() {
+            // Preserve old totals without rewriting or racing to migrate them.
+            const total = counts(read(KEY));
+            try {
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    if (!key?.startsWith(SESSION_PREFIX) || key === sessionKey) continue;
+                    const saved = counts(read(key));
+                    total.attempts += saved.attempts;
+                    total.visits += saved.visits;
+                    total.seconds += saved.seconds;
+                }
+            } catch {}
+            return total;
+        }
+
+        function readWinner() {
+            const saved = read(WIN_KEY);
+            return saved?.address === TARGET_ADDRESS &&
+                /^[0-9a-f]{64}$/.test(saved?.privateKey) ? saved : null;
+        }
+
+        const session = { attempts: 0, visits: 1, seconds: 0 };
+        let others = otherTotals();
+        let winner = readWinner();
+        let winnerSaved = Boolean(winner);
 
         // DOM
         const $ = id => document.getElementById(id);
@@ -409,13 +471,43 @@
         const elAddress = $('current-address');
         const elTime    = $('time-spent');
 
-        elVisits.textContent = fmt.format(stored.visits);
-        elTotal.textContent  = fmt.format(stored.attempts);
-
-        let session = 0, rate = 0, rateCount = 0;
+        let rate = 0, rateCount = 0;
         let rateTime = performance.now(), displayTime = 0;
         let lastPrivHex = '', lastAddr = '';
-        let sessionStart = performance.now();
+        let activeSince = null;
+        let frame = null;
+
+        function activeSeconds(now = performance.now()) {
+            return session.seconds + (activeSince === null ? 0 : (now - activeSince) / 1000);
+        }
+
+        function checkpoint(now = performance.now()) {
+            session.seconds = activeSeconds(now);
+            if (activeSince !== null) activeSince = now;
+        }
+
+        function saveSession() {
+            checkpoint();
+            write(sessionKey, session);
+        }
+
+        function pause() {
+            checkpoint();
+            activeSince = null;
+            rate = 0;
+            if (frame !== null) cancelAnimationFrame(frame);
+            frame = null;
+            saveSession();
+        }
+
+        function resume() {
+            if (document.hidden || winner || activeSince !== null) return;
+            activeSince = performance.now();
+            rateTime = activeSince;
+            rateCount = session.attempts;
+            frame = requestAnimationFrame(tick);
+            updateDisplay();
+        }
 
         function formatDuration(totalSec) {
             const d = Math.floor(totalSec / 86400);
@@ -429,60 +521,103 @@
         }
 
         function updateDisplay() {
-            const total = stored.attempts + session;
-            const elapsed = (performance.now() - sessionStart) / 1000;
-            elTotal.textContent  = fmt.format(total);
+            elTotal.textContent  = fmt.format(others.attempts + session.attempts);
+            elVisits.textContent = fmt.format(others.visits + session.visits);
             elRate.textContent   = '~' + fmt.format(Math.round(rate));
-            elTime.textContent   = formatDuration(stored.seconds + elapsed);
-            elPrivkey.textContent = lastPrivHex.slice(0, 16) + '...';
-            elAddress.textContent = lastAddr;
+            elTime.textContent   = formatDuration(others.seconds + activeSeconds());
+            elPrivkey.textContent = winner ? winner.privateKey : (lastPrivHex ? lastPrivHex.slice(0, 16) + '...' : 'loading...');
+            elAddress.textContent = winner ? winner.address : lastAddr;
+            $('current-match').textContent = winner ? '\u2713' : '\u2717';
+            $('lottery-widget').dataset.state = winner ? 'won' : (activeSince === null ? 'paused' : 'running');
+            $('lottery-status').textContent = winner ? 'match found' : (activeSince === null ? 'paused' : 'running');
+            $('lottery-win').hidden = !winner;
+            if (winner) {
+                $('winning-privkey').textContent = winner.privateKey;
+                $('winning-address').textContent = winner.address;
+                $('winning-storage').textContent = winnerSaved
+                    ? 'Saved in this browser. Copy the key somewhere safe before clearing browser data.'
+                    : 'Could not save in this browser. Copy the full key now before leaving this page.';
+            }
+        }
+
+        function recordWin(privateKey, address) {
+            winner = { privateKey, address, foundAt: new Date().toISOString() };
+            // Save the full key before any alert or display work can interrupt us.
+            winnerSaved = write(WIN_KEY, winner);
+            pause();
+            updateDisplay();
+            alert('Address match found. Copy this full private key: ' + privateKey);
         }
 
         function tick() {
+            frame = null;
+            if (document.hidden || winner || activeSince === null) {
+                pause();
+                updateDisplay();
+                return;
+            }
             for (let i = 0; i < 32; i++) {
                 const priv = new Uint8Array(32);
                 crypto.getRandomValues(priv);
+                let addr;
                 try {
-                    const addr = deriveAddress(priv);
-                    session++;
-                    lastPrivHex = bytesToHex(priv);
-                    lastAddr = addr;
-                    if (addr === TARGET_ADDRESS) {
-                        updateDisplay();
-                        alert('Found it: ' + lastPrivHex);
-                        return;
-                    }
-                } catch {}
+                    addr = deriveAddress(priv);
+                } catch { continue; }
+                session.attempts++;
+                lastPrivHex = bytesToHex(priv);
+                lastAddr = addr;
+                if (addr === TARGET_ADDRESS) {
+                    recordWin(lastPrivHex, addr);
+                    return;
+                }
             }
 
             const now = performance.now();
             if (now - rateTime >= 1000) {
-                rate = ((session - rateCount) / (now - rateTime)) * 1000;
+                rate = ((session.attempts - rateCount) / (now - rateTime)) * 1000;
                 rateTime = now;
-                rateCount = session;
+                rateCount = session.attempts;
             }
             if (now - displayTime >= 66) {
                 updateDisplay();
                 displayTime = now;
             }
-            requestAnimationFrame(tick);
+            frame = requestAnimationFrame(tick);
         }
 
         setInterval(() => {
-            stored.attempts += session;
-            session = 0;
-            rateCount = 0;
-            stored.seconds += (performance.now() - sessionStart) / 1000;
-            sessionStart = performance.now();
-            save(stored);
+            saveSession();
+            others = otherTotals();
+            updateDisplay();
         }, 10000);
-        window.addEventListener('beforeunload', () => {
-            stored.attempts += session;
-            stored.seconds += (performance.now() - sessionStart) / 1000;
-            save(stored);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pause();
+            else resume();
+            updateDisplay();
+        });
+        window.addEventListener('pagehide', () => {
+            pause();
+            updateDisplay();
+        });
+        window.addEventListener('pageshow', resume);
+        window.addEventListener('storage', event => {
+            if (event.key === WIN_KEY || event.key === null) {
+                const saved = readWinner();
+                if (saved) {
+                    winner = saved;
+                    winnerSaved = true;
+                    pause();
+                }
+            }
+            if (event.key === null || event.key === KEY || event.key?.startsWith(SESSION_PREFIX)) {
+                others = otherTotals();
+            }
+            updateDisplay();
         });
 
-        tick();
+        saveSession();
+        resume();
+        updateDisplay();
     </script>
 </body>
 </html>
