@@ -49,10 +49,11 @@ jobs:
           fi
       - name: Prepare public site
         run: |
-          mkdir -p _site/reading _site/louvre
+          mkdir -p _site/reading _site/louvre _site/calc
           cp index.html Headshot2.jpg CNAME _site/
           cp louvre/index.html _site/louvre/
           cp reading/index.html reading/reading.js reading/data.json reading/people.json _site/reading/
+          cp calc/index.html calc/calc.css calc/calc.js calc/problems.mjs _site/calc/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

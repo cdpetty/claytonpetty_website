@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="A little mental math practice: large numbers, multiplication, division, and percentages.">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#282a36" media="(prefers-color-scheme: dark)">
+    <title>Math practice · Clayton Petty</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./calc.css">
+</head>
+<body>
+    <div class="content">
+        <header>
+            <a class="site-name" href="/">Clayton Petty</a>
+            <a class="home-link" href="/">Home</a>
+        </header>
+
+        <main>
+            <div class="intro">
+                <h1>Math practice</h1>
+                <p>A little mental math. Take your time.</p>
+            </div>
+
+            <fieldset class="modes" id="modes" disabled>
+                <legend class="sr-only">Problem type</legend>
+                <label><input type="radio" name="mode" value="mixed" checked><span>All types</span></label>
+                <label><input type="radio" name="mode" value="large"><span>Large numbers</span></label>
+                <label><input type="radio" name="mode" value="small"><span>× and ÷ to 100</span></label>
+                <label><input type="radio" name="mode" value="percent"><span>Percentages</span></label>
+            </fieldset>
+
+            <section class="practice" aria-label="Math problem">
+                <div class="problem-meta">
+                    <span id="category">Mental math</span>
+                    <span id="problem-count">Problem 1</span>
+                </div>
+
+                <div id="problem-announcement" class="sr-only" role="status" aria-atomic="true"></div>
+                <p class="compact" id="compact" aria-hidden="true"></p>
+                <div class="arithmetic" id="arithmetic" aria-hidden="true">
+                    <div class="operand"><span></span><span class="digits" id="top"> </span><span></span></div>
+                    <div class="operand"><span class="operator" id="operator"> </span><span class="digits" id="bottom"> </span><span class="suffix" id="suffix"></span></div>
+                    <div class="result"><span></span><span class="digits" id="result">?</span><span></span></div>
+                </div>
+
+                <div class="answer-note" id="answer-note" role="status" aria-atomic="true">
+                    <p id="explanation">Work it out in your head, then reveal the answer.</p>
+                </div>
+
+                <div class="actions">
+                    <button class="primary" id="show-answer" type="button" disabled>Show answer</button>
+                    <button class="secondary" id="skip" type="button" disabled>Skip</button>
+                </div>
+            </section>
+
+            <p class="practice-note">No timer. No score. Just practice.</p>
+            <noscript><p class="notice">Enable JavaScript to load practice problems and reveal their answers.</p></noscript>
+        </main>
+    </div>
+    <script type="module" src="./calc.js"></script>
+</body>
+</html>
